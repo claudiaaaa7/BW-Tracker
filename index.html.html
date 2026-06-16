@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Steady — weight & cycle tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#1A1814;
+    --paper:#F7F4EE;
+    --card:#FFFFFF;
+    --soft:#E8E3D9;
+    --line:#DAD3C6;
+    --muted:#8A8377;
+    --steady:#5C7A6B;     /* calm, alive — used for the trend, never alarm */
+    --water:#9B8A93;      /* muted mauve-grey for pre-period water context */
+    --shadow:0 1px 2px rgba(26,24,20,.04), 0 8px 24px rgba(26,24,20,.05);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    background:var(--paper);color:var(--ink);
+    font-family:'Inter',system-ui,sans-serif;
+    line-height:1.5;-webkit-font-smoothing:antialiased;
+    padding:22px 16px 60px;max-width:520px;margin:0 auto;
+  }
+  .eyebrow{
+    font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--muted);
+  }
+  h1{font-family:'Fraunces',serif;font-weight:500;font-size:23px;letter-spacing:-.01em;margin-top:2px}
+  .sub{font-size:13px;color:var(--muted);margin-top:4px}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:18px;
+    padding:20px;margin-top:16px;box-shadow:var(--shadow);
+  }
+
+  /* HERO — the average is the hero, not today's number */
+  .hero{padding:24px 20px 22px;text-align:center}
+  .hero .eyebrow{display:block}
+  .avg{
+    font-family:'Fraunces',serif;font-weight:500;
+    font-size:clamp(56px,20vw,86px);line-height:.95;letter-spacing:-.03em;
+    margin:6px 0 2px;font-variant-numeric:tabular-nums;
+  }
+  .avg .unit{font-size:.32em;color:var(--muted);font-weight:400;margin-left:6px}
+  .avg.empty{font-size:34px;color:var(--muted)}
+  .delta{font-size:14px;font-weight:500;margin-top:4px}
+  .delta.down{color:var(--steady)}
+  .delta.flat{color:var(--muted)}
+  .delta.up{color:var(--ink)}
+  .basis{font-size:12px;color:var(--muted);margin-top:8px}
+  .interp{
+    font-size:13.5px;color:var(--ink);margin-top:14px;
+    padding-top:14px;border-top:1px solid var(--soft);text-align:left;
+  }
+
+  /* today's raw reading — deliberately small */
+  .today{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .today .num{font-family:'Fraunces',serif;font-size:30px;font-weight:500;font-variant-numeric:tabular-nums}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .tag{
+    font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.04em;
+    padding:3px 8px;border-radius:99px;background:var(--soft);color:var(--muted);
+  }
+  .tag.good{background:#E4EBE4;color:var(--steady)}
+  .tag.water{background:#EFE7EB;color:var(--water)}
+  .note{font-size:12.5px;color:var(--muted);margin-top:10px;font-style:italic}
+
+  /* cycle strip */
+  .cycle-top{display:flex;justify-content:space-between;align-items:flex-start}
+  .phase{font-family:'Fraunces',serif;font-size:18px;font-weight:500}
+  .countdown{text-align:right}
+  .countdown .n{font-family:'Fraunces',serif;font-size:22px;font-weight:500;line-height:1}
+  .bar{height:7px;border-radius:99px;background:var(--soft);margin:14px 0 6px;overflow:hidden;position:relative}
+  .bar-fill{height:100%;border-radius:99px;background:var(--ink);transition:width .5s ease}
+  .bar-fill.water{background:var(--water)}
+  .cycle-note{font-size:12.5px;color:var(--muted)}
+  .cycle-note.water{color:var(--water)}
+
+  /* chart */
+  .chart-wrap{margin-top:4px}
+  svg{width:100%;height:auto;display:block;overflow:visible}
+  .legend{display:flex;gap:16px;margin-top:12px;flex-wrap:wrap}
+  .legend span{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .swatch{width:16px;height:0;border-top-width:2px;border-top-style:solid;display:inline-block}
+
+  /* form */
+  label{font-size:12px;font-weight:500;color:var(--muted);display:block;margin-bottom:6px}
+  input[type=number],input[type=date]{
+    width:100%;font-family:inherit;font-size:16px;color:var(--ink);
+    background:var(--paper);border:1px solid var(--line);border-radius:11px;
+    padding:11px 13px;
+  }
+  input:focus-visible,button:focus-visible,.seg button:focus-visible{outline:2px solid var(--steady);outline-offset:2px}
+  .row{display:flex;gap:10px;margin-bottom:14px}
+  .row>div{flex:1}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .seg button{
+    flex:1;min-width:64px;font-family:inherit;font-size:12.5px;font-weight:500;cursor:pointer;
+    padding:9px 6px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--muted);
+  }
+  .seg button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .seg.good button[aria-pressed=true]{background:var(--steady);border-color:var(--steady)}
+  .checks{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 16px}
+  .chk{
+    font-size:12.5px;font-weight:500;cursor:pointer;padding:8px 12px;border-radius:10px;
+    border:1px solid var(--line);background:var(--paper);color:var(--muted);user-select:none;
+  }
+  .chk[aria-pressed=true]{background:var(--soft);color:var(--ink);border-color:var(--line)}
+  .save{
+    width:100%;font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;
+    padding:14px;border-radius:12px;border:none;background:var(--ink);color:var(--paper);margin-top:4px;
+  }
+  .save:active{transform:translateY(1px)}
+  .save.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:500;margin-top:10px}
+
+  /* history */
+  .h-item{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--soft)}
+  .h-item:first-child{border-top:none}
+  .h-date{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted);width:46px;flex-shrink:0}
+  .h-w{font-family:'Fraunces',serif;font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;width:62px}
+  .h-meta{flex:1;display:flex;gap:5px;flex-wrap:wrap}
+  .h-del{background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:4px 8px;line-height:1;opacity:.5}
+  .h-del:hover{opacity:1}
+  .empty-state{text-align:center;color:var(--muted);font-size:13.5px;padding:8px 0 4px}
+  .mini{font-size:11.5px;color:var(--muted);margin-top:14px;text-align:center;line-height:1.6}
+  .settings-toggle{background:none;border:none;color:var(--muted);font-size:12.5px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .hidden{display:none}
+  details{margin-top:16px}
+  summary{cursor:pointer;font-size:12.5px;color:var(--muted);list-style:none}
+  summary::-webkit-details-marker{display:none}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="eyebrow">your real trend, minus the noise</span>
+  <h1>Steady</h1>
+  <p class="sub">The big number is your 7-day average — the honest one. Today's reading is just one noisy data point.</p>
+</header>
+
+<!-- HERO: 7-day average -->
+<section class="card hero" aria-live="polite">
+  <span class="eyebrow">7-day average</span>
+  <div id="avg" class="avg empty">—</div>
+  <div id="delta" class="delta flat"></div>
+  <div id="basis" class="basis"></div>
+  <div id="interp" class="interp hidden"></div>
+</section>
+
+<!-- TODAY raw reading -->
+<section class="card" id="todayCard">
+  <div class="today">
+    <div>
+      <span class="eyebrow">latest reading</span>
+      <div id="todayNum" class="num" style="color:var(--muted)">no entry yet</div>
+    </div>
+  </div>
+  <div id="todayTags" class="tags"></div>
+  <div id="todayNote" class="note"></div>
+  <div id="weekTraining" class="note" style="font-style:normal;color:var(--steady)"></div>
+</section>
+
+<!-- CYCLE -->
+<section class="card">
+  <div class="cycle-top">
+    <div>
+      <span class="eyebrow">cycle phase</span>
+      <div id="phase" class="phase">—</div>
+    </div>
+    <div class="countdown">
+      <span class="eyebrow">to period</span>
+      <div id="countN" class="n">—</div>
+    </div>
+  </div>
+  <div class="bar"><div id="bar" class="bar-fill" style="width:0%"></div></div>
+  <div id="cycleNote" class="cycle-note"></div>
+</section>
+
+<!-- CHART -->
+<section class="card chart-wrap">
+  <span class="eyebrow">trend</span>
+  <div id="chart" style="margin-top:12px"></div>
+  <div class="legend">
+    <span><i class="swatch" style="border-color:var(--line);border-top-style:dotted"></i> daily reading</span>
+    <span><i class="swatch" style="border-color:var(--steady)"></i> 7-day average</span>
+    <span><i class="swatch" style="border-color:var(--water);border-top-style:dashed"></i> goal</span>
+  </div>
+</section>
+
+<!-- LOG -->
+<section class="card">
+  <span class="eyebrow">log a weigh-in</span>
+  <div class="row" style="margin-top:14px">
+    <div>
+      <label for="wDate">Date</label>
+      <input type="date" id="wDate">
+    </div>
+    <div>
+      <label for="wWeight">Weight (kg)</label>
+      <input type="number" id="wWeight" step="0.1" inputmode="decimal" placeholder="79.8">
+    </div>
+  </div>
+
+  <label>When did you weigh? <span style="font-weight:400">(morning-empty is the gold standard)</span></label>
+  <div class="seg" id="timeSeg" role="group" aria-label="Time of weigh-in">
+    <button type="button" data-v="morning-empty" aria-pressed="true">Morning, empty</button>
+    <button type="button" data-v="morning">Morning</button>
+    <button type="button" data-v="day">Daytime</button>
+    <button type="button" data-v="night">Night</button>
+  </div>
+
+  <label style="margin-top:16px">Anything that could puff up the number? <span style="font-weight:400">(tap any that apply)</span></label>
+  <div class="checks" id="flagChecks"></div>
+
+  <span class="chk" role="button" tabindex="0" id="periodFlag" aria-pressed="false" style="display:inline-block;margin-bottom:16px">My period started today</span>
+
+  <button class="save" id="saveBtn">Save weigh-in</button>
+</section>
+
+<!-- LOG WORKOUT (separate — you weigh in the morning, train later) -->
+<section class="card">
+  <span class="eyebrow">log a workout</span>
+  <p class="sub" style="margin-top:6px">Separate from your weigh-in — log this whenever you actually train.</p>
+  <label for="woDate" style="margin-top:14px">Date</label>
+  <input type="date" id="woDate" style="margin-bottom:16px">
+  <label>Which session?</label>
+  <div class="seg good" id="sessionSeg" role="group" aria-label="Workout session" style="margin-bottom:16px">
+    <button type="button" data-v="none" aria-pressed="true">Rest</button>
+    <button type="button" data-v="lowerA">Lower A</button>
+    <button type="button" data-v="upperA">Upper A</button>
+    <button type="button" data-v="cardio">Cardio</button>
+    <button type="button" data-v="lowerB">Lower B</button>
+    <button type="button" data-v="upperB">Upper B</button>
+  </div>
+  <span class="chk" role="button" tabindex="0" id="armsAddon" aria-pressed="false" style="display:inline-block;margin-bottom:16px">+ Arms add-on</span>
+  <button class="save" id="saveWorkout">Save workout</button>
+</section>
+
+<!-- HISTORY -->
+<section class="card">
+  <span class="eyebrow">history</span>
+  <div id="history" style="margin-top:12px"></div>
+  <div style="display:flex;gap:10px;margin-top:16px">
+    <button class="save ghost" id="exportBtn" style="margin-top:0">⬇ Export my data (CSV)</button>
+    <button class="save ghost" id="importBtn" style="margin-top:0">⬆ Import CSV</button>
+  </div>
+  <input type="file" id="importFile" accept=".csv,text/csv" class="hidden">
+  <p class="mini" style="margin-top:10px">Export gives you a spreadsheet file you fully own — back it up anywhere. Import merges a CSV back in (e.g. after switching devices).</p>
+</section>
+
+<details>
+  <summary>Settings — goal, cycle length, expected period</summary>
+  <section class="card" style="margin-top:10px">
+    <div class="row">
+      <div><label for="sGoal">Goal (kg)</label><input type="number" id="sGoal" step="0.1"></div>
+      <div><label for="sHeight">Height (cm)</label><input type="number" id="sHeight" step="0.5"></div>
+    </div>
+    <div class="row">
+      <div><label for="sCycle">Cycle length (days)</label><input type="number" id="sCycle" step="1"></div>
+      <div><label for="sPeriod">Next period (expected)</label><input type="date" id="sPeriod"></div>
+    </div>
+    <button class="save ghost" id="saveSettings">Save settings</button>
+  </section>
+</details>
+
+<p class="mini">You don't need to weigh every day. A few morning-empty readings a week is plenty — the average does the rest.<br>Judge progress by comparing averages at the <em>same</em> cycle phase, not single days.</p>
+
+<script>
+const DEFAULTS = { goal:75, height:170, cycle:28, period:"2026-06-26", periodStarts:[] };
+let entries = [];
+let workouts = {};
+let armDays = {};
+let settings = {...DEFAULTS};
+let form = { time:"morning-empty", flags:{}, period:false };
+let woForm = { session:"none", arms:false };
+const SESSION_LBL = {none:"Rest", lowerA:"Lower A", upperA:"Upper A", cardio:"Cardio", lowerB:"Lower B", upperB:"Upper B"};
+// flags that genuinely vary day-to-day and move water/content on the scale
+const FLAGS = [
+  {key:"salty",       label:"Salty / big meal", short:"salt"},
+  {key:"backedUp",    label:"Backed up (overdue)", short:"backed up"},
+  {key:"alcohol",     label:"Alcohol", short:"alcohol"},
+  {key:"carbs",       label:"Carb-heavy day", short:"carbs"},
+  {key:"poorSleep",   label:"Poor sleep", short:"low sleep"},
+  {key:"hardWorkout", label:"Hard workout", short:"hard w/o"}
+];
+const blankFlags = () => Object.fromEntries(FLAGS.map(f=>[f.key,false]));
+
+const $ = s => document.querySelector(s);
+const fmtD = d => { const x=new Date(d); return (x.getUTCDate())+"/"+(x.getUTCMonth()+1); };
+const todayISO = () => new Date().toISOString().slice(0,10);
+const daysBetween = (a,b) => Math.round((new Date(b)-new Date(a))/86400000);
+
+// Storage adapter: uses the Claude app's storage when available,
+// AND the browser's own localStorage — so data persists whether this
+// runs inside the Claude app or as a downloaded file in a browser.
+const Store = {
+  async get(key){
+    if(window.storage && window.storage.get){
+      try{ const r=await window.storage.get(key); if(r && r.value!=null) return r.value; }catch(e){}
+    }
+    try{ return localStorage.getItem(key); }catch(e){ return null; }
+  },
+  async set(key,val){
+    if(window.storage && window.storage.set){
+      try{ await window.storage.set(key,val); }catch(e){}
+    }
+    try{ localStorage.setItem(key,val); }catch(e){}
+  }
+};
+
+async function load(){
+  try{ const v=await Store.get('settings'); if(v) settings={...DEFAULTS,...JSON.parse(v)}; }catch(e){}
+  try{ const v=await Store.get('entries'); if(v) entries=JSON.parse(v); }catch(e){}
+  try{ const v=await Store.get('workouts'); if(v) workouts=JSON.parse(v); }catch(e){}
+  try{ const v=await Store.get('armDays'); if(v) armDays=JSON.parse(v); }catch(e){}
+}
+async function saveEntries(){ await Store.set('entries', JSON.stringify(entries)); }
+async function saveWorkouts(){ await Store.set('workouts', JSON.stringify(workouts)); }
+async function saveArmDays(){ await Store.set('armDays', JSON.stringify(armDays)); }
+async function saveSettingsStore(){ await Store.set('settings', JSON.stringify(settings)); }
+
+// one representative reading per calendar day (prefer most reliable conditions)
+function dailyReps(){
+  const rank = {"morning-empty":4,"morning":3,"day":2,"night":1};
+  const byDay = {};
+  entries.forEach(e=>{
+    const cur = byDay[e.date];
+    if(!cur || rank[e.time] > rank[cur.time]) byDay[e.date] = e;
+  });
+  return Object.values(byDay).sort((a,b)=> a.date < b.date ? -1 : 1);
+}
+function avgOfWindow(reps, endISO, days){
+  const start = new Date(endISO); start.setUTCDate(start.getUTCDate()-(days-1));
+  const sel = reps.filter(r=> new Date(r.date) >= start && new Date(r.date) <= new Date(endISO));
+  if(!sel.length) return null;
+  return { mean: sel.reduce((s,r)=>s+r.weight,0)/sel.length, n:sel.length };
+}
+
+// cycle phase from expected next period + cycle length
+function cycleInfo(refISO){
+  const ref = refISO || todayISO();
+  if(!settings.period) return null;
+  const toPeriod = daysBetween(ref, settings.period);   // days until next period
+  const cycleLen = settings.cycle || 28;
+  const cycleDay = cycleLen - toPeriod;                   // 1..cycleLen estimate
+  let phase = "—";
+  if(toPeriod <= 0) phase = "Period likely now";
+  else if(cycleDay <= 5) phase = "Menstrual";
+  else if(cycleDay <= 13) phase = "Follicular";
+  else if(cycleDay <= 16) phase = "Ovulation";
+  else phase = "Luteal";
+  const waterWindow = toPeriod > 0 && toPeriod <= 5;      // last 5 days before period
+  const pct = Math.max(0, Math.min(100, (cycleDay/cycleLen)*100));
+  return { toPeriod, cycleDay, cycleLen, phase, waterWindow, pct };
+}
+
+function renderHero(){
+  const reps = dailyReps();
+  const end = reps.length ? reps[reps.length-1].date : todayISO();
+  const cur = avgOfWindow(reps, end, 7);
+  const prevEnd = new Date(end); prevEnd.setUTCDate(prevEnd.getUTCDate()-7);
+  const prev = avgOfWindow(reps, prevEnd.toISOString().slice(0,10), 7);
+
+  if(!cur){
+    $("#avg").className="avg empty"; $("#avg").textContent="add a reading to begin";
+    $("#delta").textContent=""; $("#basis").textContent=""; $("#interp").classList.add("hidden");
+    return;
+  }
+  $("#avg").className="avg";
+  $("#avg").innerHTML = cur.mean.toFixed(1)+'<span class="unit">kg</span>';
+  $("#basis").textContent = "based on "+cur.n+" day"+(cur.n>1?"s":"")+" this week";
+
+  const d = $("#delta");
+  if(prev){
+    const diff = cur.mean - prev.mean;
+    if(Math.abs(diff) < 0.15){ d.className="delta flat"; d.textContent="≈ steady vs last week"; }
+    else if(diff < 0){ d.className="delta down"; d.textContent="↓ "+Math.abs(diff).toFixed(1)+" kg vs last week"; }
+    else { d.className="delta up"; d.textContent="↑ "+diff.toFixed(1)+" kg vs last week"; }
+  } else { d.className="delta flat"; d.textContent="need another week to compare"; }
+
+  // interpretation, cycle-aware, never alarmist
+  const ci = cycleInfo();
+  const interp = $("#interp"); interp.classList.remove("hidden");
+  const toGoal = (cur.mean - settings.goal).toFixed(1);
+  let msg = "";
+  if(prev){
+    const diff = cur.mean - prev.mean;
+    if(diff > 0.15 && ci && ci.waterWindow) msg = "Your average ticked up, but you're in the pre-period window — that's water, not fat. Re-check a few days after your period.";
+    else if(diff > 0.15) msg = "Slightly up week-on-week. One week rarely means much — watch whether the next average continues the direction before reading anything into it.";
+    else if(diff < -0.15) msg = "Trending down — and an average can't fluke its way lower, so this is likely real.";
+    else msg = "Holding steady. That's a stable baseline, not a stall — most weeks look like this.";
+  } else {
+    msg = "Keep logging morning-empty readings and a real trend line will appear here within a week.";
+  }
+  if(+toGoal > 0) msg += " About "+toGoal+" kg above your "+settings.goal+" kg goal.";
+  interp.textContent = msg;
+}
+
+function renderToday(){
+  if(!entries.length){ $("#todayNum").textContent="no entry yet"; $("#todayTags").innerHTML=""; $("#todayNote").textContent=""; return; }
+  const sorted=[...entries].sort((a,b)=> a.ts < b.ts ? 1 : -1);
+  const e = sorted[0];
+  $("#todayNum").style.color="var(--ink)";
+  $("#todayNum").innerHTML = e.weight.toFixed(1)+'<span style="font-size:14px;color:var(--muted);font-family:Inter"> kg · '+fmtD(e.date)+'</span>';
+  const tags=[];
+  const timeLabel={"morning-empty":"morning · empty","morning":"morning","day":"daytime","night":"night"}[e.time];
+  tags.push('<span class="tag '+(e.time==="morning-empty"?"good":"")+'">'+timeLabel+'</span>');
+  FLAGS.forEach(f=>{ if(e.flags && e.flags[f.key]) tags.push('<span class="tag">'+f.label.toLowerCase()+'</span>'); });
+  const todaySession = workouts[e.date];
+  if(todaySession && todaySession!=="none") tags.push('<span class="tag good">💪 '+SESSION_LBL[todaySession]+'</span>');
+  if(armDays[e.date]) tags.push('<span class="tag good">+ Arms</span>');
+  const ci = cycleInfo(e.date);
+  if(ci && ci.waterWindow) tags.push('<span class="tag water">↑ water likely (pre-period)</span>');
+  $("#todayTags").innerHTML = tags.join("");
+
+
+  let note="";
+  if(e.time==="night") note="Night reading — don't weigh this against yourself. Tomorrow morning, empty, is the one to trust.";
+  else if(e.time==="day") note="Daytime reading carries food and water. A morning-empty reading is cleaner.";
+  else if(e.flags && FLAGS.some(f=>e.flags[f.key])) note="Conditions noted — expect this one to read a little high. The average absorbs it.";
+  else if(ci && ci.waterWindow) note="You're pre-period, so a small rise here is water. It clears after your period.";
+  $("#todayNote").textContent=note;
+}
+
+function renderCycle(){
+  const ci = cycleInfo();
+  if(!ci){ $("#phase").textContent="set expected period"; $("#countN").textContent="—"; $("#cycleNote").textContent="Add your expected period date in Settings to see phase context."; return; }
+  $("#phase").textContent = ci.phase;
+  $("#countN").textContent = ci.toPeriod>0 ? ci.toPeriod+(ci.toPeriod===1?" day":" days") : "now";
+  const bar=$("#bar");
+  bar.style.width = ci.pct+"%";
+  bar.className = "bar-fill"+(ci.waterWindow?" water":"");
+  const n=$("#cycleNote");
+  if(ci.waterWindow){ n.className="cycle-note water"; n.textContent="Pre-period window: your body holds extra water now, often 1–2 kg. Any rise on the scale this week is most likely that — don't read it as fat. The cleaner number comes a few days after your period."; }
+  else if(ci.phase==="Luteal"){ n.className="cycle-note"; n.textContent="Luteal phase — water retention builds gradually from here toward your period. Expect the scale to drift up; it's hormonal, not fat."; }
+  else if(ci.phase==="Menstrual"||ci.phase==="Period likely now"){ n.className="cycle-note"; n.textContent="Around your period the water clears over the next few days. Readings now and just after are your most honest comparison point."; }
+  else { n.className="cycle-note"; n.textContent="Lower-water part of your cycle — readings here tend to reflect your real baseline most closely."; }
+}
+
+function renderChart(){
+  const reps = dailyReps();
+  const host=$("#chart");
+  if(reps.length<2){ host.innerHTML='<div class="empty-state">Two days of readings and your trend line draws itself here.</div>'; return; }
+  const last = reps.slice(-30);
+  // rolling 7-day average per point
+  const avgLine = last.map((r,i)=>{
+    const win = last.filter(x=> daysBetween(x.date, r.date)>=0 && daysBetween(x.date, r.date)<7);
+    return win.reduce((s,x)=>s+x.weight,0)/win.length;
+  });
+  const W=480,H=220,padL=34,padR=12,padT=14,padB=24;
+  const weights = last.map(r=>r.weight).concat(avgLine);
+  if(settings.goal) weights.push(settings.goal);
+  let min=Math.min(...weights), max=Math.max(...weights);
+  const pad=Math.max(0.6,(max-min)*0.15); min-=pad; max+=pad;
+  const t0=new Date(last[0].date), t1=new Date(last[last.length-1].date);
+  const span=Math.max(1, daysBetween(last[0].date,last[last.length-1].date));
+  const x=d=> padL + (daysBetween(last[0].date,d)/span)*(W-padL-padR);
+  const y=v=> padT + (1-(v-min)/(max-min))*(H-padT-padB);
+
+  let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight trend chart">`;
+  // y gridlines
+  for(let i=0;i<=3;i++){ const v=min+(max-min)*i/3; const yy=y(v);
+    svg+=`<line x1="${padL}" y1="${yy}" x2="${W-padR}" y2="${yy}" stroke="#EFEAE0" stroke-width="1"/>`;
+    svg+=`<text x="${padL-6}" y="${yy+3}" text-anchor="end" font-size="9" fill="#8A8377" font-family="IBM Plex Mono">${v.toFixed(0)}</text>`;
+  }
+  // goal line
+  if(settings.goal && settings.goal>=min && settings.goal<=max){
+    const gy=y(settings.goal);
+    svg+=`<line x1="${padL}" y1="${gy}" x2="${W-padR}" y2="${gy}" stroke="#9B8A93" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+    svg+=`<text x="${W-padR}" y="${gy-5}" text-anchor="end" font-size="9" fill="#9B8A93" font-family="IBM Plex Mono">goal ${settings.goal}</text>`;
+  }
+  // daily dotted
+  let dPath=last.map((r,i)=>(i?"L":"M")+x(r.date)+" "+y(r.weight)).join(" ");
+  svg+=`<path d="${dPath}" fill="none" stroke="#CFC7B8" stroke-width="1.5" stroke-dasharray="2 3"/>`;
+  last.forEach(r=>{ svg+=`<circle cx="${x(r.date)}" cy="${y(r.weight)}" r="2.4" fill="#CFC7B8"/>`; });
+  // 7-day average bold
+  let aPath=last.map((r,i)=>(i?"L":"M")+x(r.date)+" "+y(avgLine[i])).join(" ");
+  svg+=`<path d="${aPath}" fill="none" stroke="#5C7A6B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  // x labels (first, last)
+  svg+=`<text x="${padL}" y="${H-6}" font-size="9" fill="#8A8377" font-family="IBM Plex Mono">${fmtD(last[0].date)}</text>`;
+  svg+=`<text x="${W-padR}" y="${H-6}" text-anchor="end" font-size="9" fill="#8A8377" font-family="IBM Plex Mono">${fmtD(last[last.length-1].date)}</text>`;
+  svg+="</svg>";
+  host.innerHTML=svg;
+}
+
+function renderHistory(){
+  const host=$("#history");
+  if(!entries.length){ host.innerHTML='<div class="empty-state">Nothing logged yet. Your weigh-ins will list here.</div>'; return; }
+  const sorted=[...entries].sort((a,b)=> a.ts < b.ts ? 1 : -1).slice(0,30);
+  host.innerHTML = sorted.map(e=>{
+    const ci=cycleInfo(e.date);
+    const tags=[];
+    if(e.time==="morning-empty") tags.push('<span class="tag good">am·empty</span>');
+    else tags.push('<span class="tag">'+({"morning":"am","day":"day","night":"night"}[e.time])+'</span>');
+    FLAGS.forEach(f=>{ if(e.flags && e.flags[f.key]) tags.push('<span class="tag">'+f.short+'</span>'); });
+    const woS = workouts[e.date];
+    if(woS && woS!=="none") tags.push('<span class="tag good">💪'+SESSION_LBL[woS].replace("Lower ","L").replace("Upper ","U")+'</span>');
+    if(armDays[e.date]) tags.push('<span class="tag good">+arms</span>');
+    if(ci&&ci.waterWindow) tags.push('<span class="tag water">water↑</span>');
+    return `<div class="h-item">
+      <span class="h-date">${fmtD(e.date)}</span>
+      <span class="h-w">${e.weight.toFixed(1)}</span>
+      <span class="h-meta">${tags.join("")}</span>
+      <button class="h-del" data-ts="${e.ts}" aria-label="Delete entry">×</button>
+    </div>`;
+  }).join("");
+  host.querySelectorAll(".h-del").forEach(b=> b.onclick=async()=>{
+    entries = entries.filter(x=> String(x.ts)!==b.dataset.ts);
+    await saveEntries(); renderAll();
+  });
+}
+
+function renderWeekTraining(){
+  const start=new Date(todayISO()); start.setUTCDate(start.getUTCDate()-6);
+  const list=Object.entries(workouts)
+    .filter(([d,s])=> s && s!=="none" && new Date(d)>=start)
+    .sort((a,b)=> a[0]<b[0]?-1:1)
+    .map(([d,s])=> SESSION_LBL[s]);
+  const wt=$("#weekTraining");
+  wt.textContent = list.length
+    ? "This week: "+list.join(" · ")+"  ("+list.length+(list.length>=5?" — your 5, nice ✓":"")+")"
+    : "";
+}
+
+function renderAll(){ renderHero(); renderToday(); renderWeekTraining(); renderCycle(); renderChart(); renderHistory(); }
+
+// ---- form wiring ----
+function wireSeg(sel, key, sub, target){
+  const obj = target || form;
+  document.querySelectorAll(sel+" button").forEach(b=> b.onclick=()=>{
+    document.querySelectorAll(sel+" button").forEach(x=>x.setAttribute("aria-pressed","false"));
+    b.setAttribute("aria-pressed","true");
+    if(sub) obj[key]=b.dataset.v==="1"?1:0; else obj[key]=b.dataset.v;
+  });
+}
+function wireChk(el, fn){
+  const toggle=()=>{ const p=el.getAttribute("aria-pressed")==="true"; el.setAttribute("aria-pressed", String(!p)); fn(!p); };
+  el.onclick=toggle;
+  el.onkeydown=ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); toggle(); } };
+}
+
+function init(){
+  $("#wDate").value = todayISO();
+  $("#woDate").value = todayISO();
+  form.flags = blankFlags();
+  // build flag chips from the single FLAGS source
+  $("#flagChecks").innerHTML = FLAGS.map(f=>
+    '<span class="chk" role="button" tabindex="0" data-f="'+f.key+'" aria-pressed="false">'+f.label+'</span>'
+  ).join("");
+  wireSeg("#timeSeg","time",false);
+  wireSeg("#sessionSeg","session",false,woForm);
+  wireChk($("#armsAddon"), v=> woForm.arms=v);
+  document.querySelectorAll("#flagChecks .chk").forEach(c=> wireChk(c, v=> form.flags[c.dataset.f]=v));
+  wireChk($("#periodFlag"), v=> form.period=v);
+
+  $("#saveBtn").onclick = async ()=>{
+    const w=parseFloat($("#wWeight").value);
+    if(!w || w<=0){ $("#wWeight").focus(); return; }
+    const date=$("#wDate").value || todayISO();
+    entries.push({ ts:Date.now(), date, weight:w, time:form.time, flags:{...form.flags} });
+    if(form.period && !settings.periodStarts.includes(date)){
+      settings.periodStarts.push(date);
+      // roll expected period forward by one cycle from this start
+      const nx=new Date(date); nx.setUTCDate(nx.getUTCDate()+(settings.cycle||28));
+      settings.period=nx.toISOString().slice(0,10);
+      await saveSettingsStore(); fillSettings();
+    }
+    await saveEntries();
+    // reset light fields
+    $("#wWeight").value="";
+    form.flags=blankFlags(); form.period=false;
+    document.querySelectorAll("#flagChecks .chk, #periodFlag").forEach(c=>c.setAttribute("aria-pressed","false"));
+    renderAll();
+    const sb=$("#saveBtn"); sb.textContent="Saved ✓";
+    setTimeout(()=>sb.textContent="Save weigh-in",1500);
+  };
+
+  // ---- save workout (separate from weigh-in) ----
+  $("#saveWorkout").onclick = async ()=>{
+    const date=$("#woDate").value || todayISO();
+    if(woForm.session==="none"){ delete workouts[date]; }   // Rest clears that day
+    else { workouts[date]=woForm.session; }
+    if(woForm.arms){ armDays[date]=true; } else { delete armDays[date]; }
+    await saveWorkouts(); await saveArmDays(); renderAll();
+    const btn=$("#saveWorkout");
+    const lbl = woForm.session==="none" ? (woForm.arms?"Arms logged ✓":"Marked as rest ✓") : SESSION_LBL[woForm.session]+(woForm.arms?" + arms":"")+" logged ✓";
+    btn.textContent = lbl;
+    woForm.arms=false; $("#armsAddon").setAttribute("aria-pressed","false");
+    setTimeout(()=>btn.textContent="Save workout",1500);
+  };
+
+  $("#saveSettings").onclick = async ()=>{
+    settings.goal=parseFloat($("#sGoal").value)||settings.goal;
+    settings.height=parseFloat($("#sHeight").value)||settings.height;
+    settings.cycle=parseInt($("#sCycle").value)||settings.cycle;
+    settings.period=$("#sPeriod").value||settings.period;
+    await saveSettingsStore(); renderAll();
+    $("#saveSettings").textContent="Saved ✓";
+    setTimeout(()=>$("#saveSettings").textContent="Save settings",1400);
+  };
+
+  // ---- export / import ----
+  $("#exportBtn").onclick = ()=>{
+    const flagKeys = FLAGS.map(f=>f.key);
+    const rows = [["date","weight_kg","time","session","arms",...flagKeys]];
+    [...entries].sort((a,b)=> a.date<b.date?-1:1).forEach(e=>{
+      rows.push([e.date, e.weight, e.time, workouts[e.date]||"none", armDays[e.date]?1:0, ...flagKeys.map(k=> e.flags&&e.flags[k]?1:0)]);
+    });
+    // include workout-only days (trained but didn't weigh)
+    Object.keys(workouts).sort().forEach(d=>{
+      if(workouts[d] && workouts[d]!=="none" && !entries.some(e=>e.date===d)){
+        rows.push([d,"","",workouts[d], armDays[d]?1:0, ...flagKeys.map(()=>"")]);
+      }
+    });
+    const csv = rows.map(r=>r.join(",")).join("\n");
+    const blob = new Blob([csv], {type:"text/csv"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href=url; a.download="weight-log-"+todayISO()+".csv";
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  };
+  $("#importBtn").onclick = ()=> $("#importFile").click();
+  $("#importFile").onchange = (ev)=>{
+    const file = ev.target.files[0]; if(!file) return;
+    const reader = new FileReader();
+    reader.onload = async ()=>{
+      const lines = reader.result.split(/\r?\n/).filter(l=>l.trim());
+      const existing = new Set(entries.map(e=>e.date+"|"+e.time));
+      const header = (lines[0]||"").split(",").map(h=>h.trim());
+      const col = name => header.indexOf(name);
+      const iW=col("weight_kg"), iT=col("time"), iS=col("session");
+      let added=0;
+      lines.slice(1).forEach(line=>{
+        const c=line.split(",");
+        if(c.length<2) return;
+        const date=c[0].trim();
+        const w=parseFloat(c[iW>=0?iW:1]);
+        const session=((iS>=0?c[iS]:c[3])||"none").trim();
+        if(date && session && session!=="none") workouts[date]=session;   // restore workout log
+        const iArms=col("arms");
+        if(date && iArms>=0 && +c[iArms]) armDays[date]=true;   // restore arms add-on
+        if(!date || isNaN(w)) return;   // weight may be blank (workout-only day)
+        const time=((iT>=0?c[iT]:c[2])||"morning-empty").trim();
+        const key=date+"|"+time;
+        if(existing.has(key)) return;
+        existing.add(key);
+        const flags={};
+        FLAGS.forEach(f=>{ const i=col(f.key); flags[f.key]= i>=0 ? !!+c[i] : false; });
+        // back-compat with the very first CSV format (salty_or_big_meal / no_bowel_movement)
+        if(col("salty_or_big_meal")>=0) flags.salty=!!+c[col("salty_or_big_meal")];
+        if(col("no_bowel_movement")>=0) flags.backedUp=!!+c[col("no_bowel_movement")];
+        entries.push({ ts:Date.now()+added, date, weight:w, time, flags });
+        added++;
+      });
+      await saveEntries(); await saveWorkouts(); await saveArmDays(); renderAll();
+      $("#importBtn").textContent="Added "+added+" ✓";
+      setTimeout(()=>$("#importBtn").textContent="⬆ Import CSV",1600);
+      ev.target.value="";
+    };
+    reader.readAsText(file);
+  };
+}
+function fillSettings(){
+  $("#sGoal").value=settings.goal; $("#sHeight").value=settings.height;
+  $("#sCycle").value=settings.cycle; $("#sPeriod").value=settings.period;
+}
+
+(async()=>{ await load(); init(); fillSettings(); renderAll(); })();
+</script>
+</body>
+</html>
